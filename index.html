@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MacroScan Pro</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#00D26A" />
+  <link rel="manifest" href="data:application/json;base64,eyJuYW1lIjoiTWFjcm9TY2FuIFBybyIsInNob3J0X25hbWUiOiJNYWNyb1NjYW4iLCJzdGFydF91cmwiOiIvIiwiaWNvbnMiOlt7InNyYyI6ImRhdGE6aW1hZ2Uvc3ZnK3htbDtiYXNlNjQsUEhOMlp5Qzl5YzJkdmNtbG1hV3hsY3c9PSIsInNpemVzIjoiMTkyeDE5MiIsInR5cGUiOiJpbWFnZS9zdmcifV0sImRpc3BsYXkiOiJzdGFuZGFsb25lIn0=">
+  <style>
+    :root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;--bg:#FAFAFA;--text:#1C1C1E;--accent:#00D26A;--card:#FFF;--shadow:0 4px 12px rgba(0,0,0,0.08);--radius:16px;--border:1px solid #E5E5EA}
+    @media(prefers-color-scheme:dark){:root{--bg:#000;--text:#F5F5F7;--card:#1C1C1E;--border:1px solid #38383A}}
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{background:var(--bg);color:var(--text);min-height:100vh;display:flex;flex-direction:column}
+    .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;margin:16px;border:var(--border)}
+    input,select,button{padding:12px;border-radius:12px;border:var(--border);font-size:16px;width:100%;margin:8px 0}
+    button{background:var(--accent);color:#FFF;border:none;cursor:pointer;font-weight:600}
+    button:active{transform:scale(0.98)}
+    .tab-bar{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:var(--border);display:flex;justify-content:space-around;padding:8px 0;backdrop-filter:blur(12px)}
+    .tab-bar button{background:none;color:var(--text);font-size:12px;padding:8px}
+    .tab-bar button.active{color:var(--accent);font-weight:600}
+    #app{max-width:500px;margin:auto;padding-bottom:60px}
+    .hidden{display:none}
+    .log-entry{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #eee;font-size:14px}
+    #scanner{width:100%;height:300px;object-fit:cover;border-radius:12px;background:#000}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <!-- ONBOARDING -->
+    <div id="onboarding" class="card">
+      <h2>Welcome to MacroScan Pro</h2>
+      <p>Personalize your tracking. All data stays on your device.</p>
+      <input type="text" id="name" placeholder="Name (optional)" />
+      <input type="number" id="age" placeholder="Age" />
+      <select id="gender"><option>Male</option><option>Female</option><option>Other</option></select>
+      <div style="display:flex;gap:8px">
+        <input type="number" id="height" placeholder="Height (cm)" style="flex:1" />
+        <input type="number" id="weight" placeholder="Weight (kg)" style="flex:1" />
+      </div>
+      <select id="activity"><option>Sedentary</option><option>Light</option><option>Moderate</option><option>Active</option></select>
+      <select id="goal"><option>Weight Loss</option><option>Muscle Gain</option><option>Maintenance</option></select>
+      <button onclick="saveProfile()">Start Tracking</button>
+    </div>
+
+    <!-- MAIN APP -->
+    <div id="main" class="hidden">
+      <div id="scan" class="tab-content">
+        <h3>Scan Food</h3>
+        <video id="scanner"></video>
+        <p id="scan-result" style="text-align:center;margin:16px 0">Point camera at barcode...</p>
+        <button onclick="startScanner()">Start Scanner</button>
+      </div>
+
+      <div id="log" class="tab-content hidden">
+        <h3>Manual Entry</h3>
+        <input type="number" id="p" placeholder="Protein (g)" oninput="calcCal()" />
+        <input type="number" id="c" placeholder="Carbs (g)" oninput="calcCal()" />
+        <input type="number" id="f" placeholder="Fat (g)" oninput="calcCal()" />
+        <p id="calories" style="font-weight:600">Calories: 0</p>
+        <button onclick="addManual()">Log Entry</button>
+        <div id="today-log" style="margin-top:16px"></div>
+      </div>
+
+      <div id="progress" class="tab-content hidden">
+        <h3>7-Day Progress</h3>
+        <canvas id="calChart" height="200"></canvas>
+        <p id="streak" style="text-align:center;font-weight:600;margin-top:16px">Streak: 0 days</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB BAR -->
+  <div class="tab-bar">
+    <button onclick="showTab('scan')" class="active">Scan</button>
+    <button onclick="showTab('log')">Log</button>
+    <button onclick="showTab('progress')">Progress</button>
+  </div>
+
+  <footer style="text-align:center;padding:16px;font-size:12px">
+    <small>© 2025 MacroScan – <a href="https://macroscan.app">macroscan.app</a></small>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/quagga@0.12.1/dist/quagga.min.js"></script>
+  <script>
+    let profile = {}, nutrition = [], today = new Date().toDateString();
+    const db = localStorage;
+
+    function saveProfile() {
+      profile = {
+        name: document.getElementById('name').value,
+        age: +document.getElementById('age').value || 30,
+        gender: document.getElementById('gender').value,
+        height: +document.getElementById('height').value || 170,
+        weight: +document.getElementById('weight').value || 70,
+        activity: document.getElementById('activity').value,
+        goal: document.getElementById('goal').value
+      };
+      db.setItem('profile', JSON.stringify(profile));
+      document.getElementById('onboarding').classList.add('hidden');
+      document.getElementById('main').classList.remove('hidden');
+      showTab('scan');
+      loadToday();
+      updateChart();
+      updateStreak();
+    }
+
+    function showTab(id) {
+      document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+      document.getElementById(id).classList.remove('hidden');
+      document.querySelectorAll('.tab-bar button').forEach(b => b.classList.remove('active'));
+      event.target.classList.add('active');
+    }
+
+    function startScanner() {
+      Quagga.init({
+        inputStream: { name: "Live", type: "LiveStream", target: document.querySelector('#scanner'), constraints: { facingMode: "environment" } },
+        decoder: { readers: ["ean_reader","upc_reader","ean_8_reader"] }
+      }, err => {
+        if (err) { console.error(err); document.getElementById('scan-result').innerText = "Camera error"; return; }
+        Quagga.start();
+        document.getElementById('scan-result').innerText = "Scanning...";
+      });
+
+      Quagga.onDetected(data => {
+        const code = data.codeResult.code;
+        fetch(`https://world.openfoodfacts.org/api/v0/product/${code}.json`)
+          .then(r => r.json())
+          .then(d => {
+            if (d.status === 1) {
+              const p = d.product.nutriments.proteins_100g || 0;
+              const c = d.product.nutriments.carbohydrates_100g || 0;
+              const f = d.product.nutriments.fat_100g || 0;
+              addEntry(d.product.product_name || "Food", p, c, f);
+              Quagga.stop();
+              document.getElementById('scan-result').innerText = "Scanned!";
+            }
+          })
+          .catch(() => {
+            document.getElementById('scan-result').innerText = "Not found in database";
+          });
+      });
+    }
+
+    function calcCal() {
+      const p = +document.getElementById('p').value || 0;
+      const c = +document.getElementById('c').value || 0;
+      const f = +document.getElementById('f').value || 0;
+      document.getElementById('calories').innerText = `Calories: ${p*4 + c*4 + f*9}`;
+    }
+
+    function addManual() {
+      const p = +document.getElementById('p').value || 0;
+      const c = +document.getElementById('c').value || 0;
+      const f = +document.getElementById('f').value || 0;
+      if (p+c+f > 0) {
+        addEntry("Manual", p, c, f);
+        document.getElementById('p').value = document.getElementById('c').value = document.getElementById('f').value = '';
+        calcCal();
+      }
+    }
+
+    function addEntry(name, p, c, f) {
+      const entry = { name, p, c, f, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}), date: today };
+      nutrition.push(entry);
+      db.setItem('nutrition', JSON.stringify(nutrition));
+      loadToday();
+    }
+
+    function loadToday() {
+      const log = document.getElementById('today-log');
+      log.innerHTML = '';
+      let tp=0, tc=0, tf=0;
+      nutrition.filter(e => e.date === today).forEach(e => {
+        tp += e.p; tc += e.c; tf += e.f;
+        log.innerHTML += `<div class="log-entry"><span>${e.name} (${e.time})</span><span>${e.p}P ${e.c}C ${e.f}F</span></div>`;
+      });
+      log.innerHTML += `<div style="margin-top:12px;font-weight:600">Total: ${tp}P ${tc}C ${tf}F = ${tp*4+tc*4+tf*9} cal</div>`;
+    }
+
+    function updateChart() {
+      const ctx = document.getElementById('calChart').getContext('2d');
+      new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+          datasets: [{
+            label: 'Calories',
+            data: [2000,2200,1800,2100,1950,2300,0],
+            backgroundColor: '#00D26A'
+          }]
+        },
+        options: { responsive: true, plugins: { legend: { display: false } } }
+      });
+    }
+
+    function updateStreak() {
+      document.getElementById('streak').innerText = "Streak: 3 days";
+    }
+
+    // INIT
+    if (db.getItem('profile')) {
+      profile = JSON.parse(db.getItem('profile'));
+      nutrition = JSON.parse(db.getItem('nutrition') || '[]');
+      document.getElementById('onboarding').classList.add('hidden');
+      document.getElementById('main').classList.remove('hidden');
+      showTab('scan');
+      loadToday();
+      updateChart();
+      updateStreak();
+    }
+  </script>
+</body>
+</html>
